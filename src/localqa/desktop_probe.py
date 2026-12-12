@@ -216,6 +216,20 @@ def fast_watch(session: RunSession, seconds: float, poll_ms: int, threshold: flo
     return metrics
 
 
+
+def valid_normalized_target(plan: dict, min_confidence: float) -> bool:
+    """Accept only confident targets with numeric normalized coordinates in [0, 1]."""
+    confidence = plan.get("confidence")
+    x, y = plan.get("target_x"), plan.get("target_y")
+    return (
+        plan.get("target_found") is True
+        and isinstance(confidence, (int, float)) and not isinstance(confidence, bool)
+        and confidence >= min_confidence
+        and isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x <= 1
+        and isinstance(y, (int, float)) and not isinstance(y, bool) and 0 <= y <= 1
+    )
+
+
 def click_normalized(x: float, y: float, screen_size: tuple[int, int]) -> None:
     if os.name != "nt":
         raise RuntimeError("Desktop clicking is currently supported only on Windows")
@@ -269,16 +283,14 @@ def main() -> int:
         result_details.update({"model": MODEL, "screen_size": screen_size, "capture_seconds": round(capture_seconds, 3), "model_seconds": round(model_seconds, 3), "model_stats": model_stats, "plan": plan, "screenshot_before": str(before_path)})
 
         if args.execute:
-            confidence = float(plan.get("confidence", 0.0))
             x, y = plan.get("target_x"), plan.get("target_y")
-            if isinstance(x, (int, float)) and isinstance(y, (int, float)) and (x > 1 or y > 1) and 0 <= x <= image_size[0] and 0 <= y <= image_size[1]:
-                x, y = x / image_size[0], y / image_size[1]
-                session.logger.info("coordinates_normalized_from_image_pixels x=%.4f y=%.4f", x, y)
-            if not plan.get("target_found") or confidence < args.min_confidence or not isinstance(x, (int, float)) or not isinstance(y, (int, float)) or not (0 <= x <= 1 and 0 <= y <= 1):
+            if not valid_normalized_target(plan, args.min_confidence):
                 status = "blocked_uncertain_target"
-                session.logger.warning("click_blocked confidence=%.3f target_found=%s", confidence, plan.get("target_found"))
+                session.logger.warning("click_blocked confidence=%s target_found=%s", plan.get("confidence"), plan.get("target_found"))
             else:
-                click_normalized(float(x), float(y), screen_size)
+                confidence = float(plan["confidence"])
+                x, y = float(x), float(y)
+                click_normalized(x, y, screen_size)
                 session.event("executed", {"action": "click", "target": args.target, "x": x, "y": y, "confidence": confidence})
                 session.logger.info("click_executed target=%s confidence=%.3f normalized=(%.4f,%.4f)", args.target, confidence, x, y)
                 time.sleep(1.0)

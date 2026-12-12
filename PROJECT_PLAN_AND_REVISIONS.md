@@ -43,6 +43,13 @@
 **Evidence:** This document and `RULES_TO_FOLLOW.md`.  
 **Next:** Phase 5 — code cleanup and safety hardening (see below).
 
+
+### Revision 5 -- 2026-12-12 08:33 UTC
+**What:** Completed Phase 5 step 5.2: desktop clicks now accept only normalized coordinates from 0 to 1.
+**Why:** The model schema already requires normalized coordinates; silently converting pixel coordinates made validation harder to audit.
+**Evidence:** `valid_normalized_target()` in `src/localqa/desktop_probe.py`; valid, low-confidence, out-of-range, and malformed cases passed. `--help`, 1-second watch session `runs/20261212T083123Z_c89dd9c0`, and one-shot observation session `runs/20261212T083149Z_9683c289` completed successfully (model: 67.666 seconds).
+**Next:** Phase 5 step 5.1 -- remove the unsupported Android `long_press` execution path.
+
 ---
 
 ## Phase 5 Plan — Code Cleanup & Safety Hardening (Next Steps)
@@ -50,7 +57,7 @@
 | Step | Description | File(s) | Priority | Status |
 |------|-------------|---------|----------|--------|
 | 5.1 | Remove dead `long_press` execution path or implement it | `agent.py` | Medium | Planned |
-| 5.2 | Remove confusing `x > 1` coordinate conversion branch in desktop click validation | `src/localqa/desktop_probe.py` | Medium | Planned |
+| 5.2 | Remove confusing `x > 1` coordinate conversion branch in desktop click validation | `src/localqa/desktop_probe.py` | Medium | Complete |
 | 5.3 | Centralize blocked-word list into one shared module | `src/localqa/`, `agent.py` | Low | Planned |
 | 5.4 | Make `agent.py` read MODEL/OLLAMA_URL from env vars like `desktop_probe.py` | `agent.py`, `benchmark.py` | Low | Planned |
 | 5.5 | Add Pydantic model for desktop vision response (currently raw dict) | `src/localqa/desktop_probe.py` | Low | Planned |
