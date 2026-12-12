@@ -14,10 +14,17 @@
 | Phase 3 | Speed benchmarking of local VLM | Complete | `benchmark.py` |
 | Phase 4 | Documentation & handoff readiness | In Progress | `RULES_TO_FOLLOW.md`, this file |
 | Phase 5 | Code cleanup & safety hardening | Planned | All source files |
+| Phase 6 | Multi-provider vision benchmark | In Progress | `benchmark_compare.py`, `src/localqa/benchmarking/` |
 
 ---
 
 ## Revision History
+
+### Revision 11 — 2026-12-12 15:20 UTC
+**What:** Added a shared-image, shared-prompt vision benchmark for Ollama, Groq, Cerebras, Gemini, and OpenRouter, with JSON/Markdown reporting.
+**Why:** Compare provider speed, coordinate accuracy, response shape, token use, and estimated cost on the same deterministic target screen.
+**Evidence:** `benchmark_compare.py`; provider adapters in `src/localqa/benchmarking/providers/`; output in `evidence/benchmark_compare/`.
+**Next:** Run locally, then set authorized provider keys to compare cloud results.
 
 ### Revision 1 — 2026-12-12 07:17 UTC
 **What:** Initial project structure created. Android agent (`agent.py`) and desktop probe (`desktop_probe.py`) implemented.  
@@ -52,6 +59,53 @@
 
 ---
 
+### Revision 6 — 2026-12-12 08:45 UTC
+**What:** Completed Phase 5 step 5.1: removed dead `long_press` execution path from Android agent.
+**Why:** `long_press` was in the allowed actions set but never actually executed — it was dead code. Removing it prevents the model from planning an unsupported action and eliminates the dead branch.
+**Evidence:** `agent.py` line 30 (removed from `allowed` set), line 129 (removed from model prompt), removed `elif plan.action == "long_press"` branch. Verified Pydantic validator rejects `long_press` as an unsupported action.
+**Next:** Phase 5 step 5.3 — centralize blocked-word list into one shared module.
+
+---
+
+### Revision 7 — 2026-12-12 08:50 UTC
+**What:** Added strict Git and rules-following rules to `RULES_TO_FOLLOW.md`.
+**Why:** User requires that (1) code is never pushed to GitHub unless explicitly requested, and (2) all rules in `RULES_TO_FOLLOW.md` are followed 100% of the time with no exceptions.
+**Evidence:** New Section 10 "Git Rules (Strict)" added to `RULES_TO_FOLLOW.md`; checklist items added to Section 9.
+**Next:** Phase 5 step 5.3 — centralize blocked-word list into one shared module.
+
+---
+
+### Revision 8 — 2026-12-12 09:00 UTC
+**What:** Added continuous interaction loop + accuracy tracking to desktop probe.
+**Why:** User wants Qwen to make decisions and interact with screens continuously, and wants to check Qwen's accuracy every time to improve the system.
+**Evidence:**
+- `desktop_probe.py`: Added `--max-steps` argument (line 251), validation (line 265-266), `history` list, while loop (lines 278-353), `qwen_accuracy` field per step, per-step screenshots (`step_NN.jpg`), per-step after screenshots (`after_NN.jpg`), and `steps` array in output.
+- `RULES_TO_FOLLOW.md`: Updated Section 3 desktop flow, added Section "Accuracy check", updated Example B table.
+**Next:** Test the continuous loop with `--max-steps 3 --execute` (requires a visible target on screen). Mark 5.2 complete, move to 5.3.
+
+---
+
+### Revision 9 — 2026-12-12 09:15 UTC
+**What:** Fixed desktop click coordinate mapping and added click failure warnings.
+**Why:** Clicks were not working because ImageGrab reports 1920×1080 while Windows API uses 1280×720 (display scaling mismatch). Normalized coordinates were being mapped to wrong physical pixels. Also, Windows UIPI blocks simulated mouse input from non-elevated processes.
+**Evidence:**
+- `desktop_probe.py`: Added `get_windows_screen_size()` using `GetSystemMetrics` (lines 233-236), fixed `click_normalized()` to use Windows dimensions (lines 239-258), added UIPI warning when `--execute` is used (lines 287-289), added pixel-delta verification after clicks (lines 350-356).
+- `RULES_TO_FOLLOW.md`: Added click limitation rule.
+**Next:** Test click by running PowerShell as Administrator, then continue with Phase 5 step 5.3 (centralize blocked-word list).
+
+---
+
+### Revision 10 — 2026-12-12 09:25 UTC
+**What:** Added auto-elevating `run_as_admin.ps1` wrapper and documented admin requirement for clicks.
+**Why:** Windows UIPI blocks simulated mouse input from non-elevated processes. Users need an easy way to run with admin rights so clicks actually work.
+**Evidence:**
+- Created `run_as_admin.ps1` — auto-elevates PowerShell if not running as Administrator
+- `RULES_TO_FOLLOW.md`: Added Section 11 "Running as Administrator (Required for Clicks)" with wrapper usage, manual method, and admin verification command
+- `desktop_probe.py`: Already prints UIPI warning when `--execute` is used (from Revision 9)
+**Next:** Test click by running `.\run_as_admin.ps1 --goal "start play" --target "Play" --execute --max-steps 5` from an elevated session.
+
+---
+
 ## Phase 5 Plan — Code Cleanup & Safety Hardening (Next Steps)
 
 | Step | Description | File(s) | Priority | Status |
@@ -62,6 +116,9 @@
 | 5.4 | Make `agent.py` read MODEL/OLLAMA_URL from env vars like `desktop_probe.py` | `agent.py`, `benchmark.py` | Low | Planned |
 | 5.5 | Add Pydantic model for desktop vision response (currently raw dict) | `src/localqa/desktop_probe.py` | Low | Planned |
 | 5.6 | Add unit tests for `extract_elements()` and `is_high_risk()` | New test files | Medium | Planned |
+| 5.7 | Add continuous interaction loop + Qwen accuracy tracking to desktop probe | `src/localqa/desktop_probe.py` | High | Complete |
+| 5.8 | Fix desktop click coordinate mapping (Windows scaling) + add UIPI warning | `src/localqa/desktop_probe.py` | High | Complete |
+| 5.7 | Add continuous interaction loop + Qwen accuracy tracking to desktop probe | `src/localqa/desktop_probe.py` | High | Complete |
 
 ---
 

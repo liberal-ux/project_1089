@@ -230,16 +230,35 @@ def valid_normalized_target(plan: dict, min_confidence: float) -> bool:
     )
 
 
-def click_normalized(x: float, y: float, screen_size: tuple[int, int]) -> None:
+def get_windows_screen_size() -> tuple[int, int]:
+    """Get actual Windows screen dimensions (accounts for display scaling)."""
+    user32 = ctypes.windll.user32
+    return user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+
+
+def click_normalized(x: float, y: float, screen_size: tuple[int, int]) -> tuple[int, int]:
+    """Click at normalized coordinates using Windows actual screen dimensions.
+
+    Returns the actual pixel coordinates clicked for verification.
+
+    WARNING: Windows may block simulated mouse input (UIPI). If clicks produce
+    no visible change, run PowerShell as Administrator.
+    """
     if os.name != "nt":
         raise RuntimeError("Desktop clicking is currently supported only on Windows")
-    width, height = screen_size
+
+    # Use Windows API dimensions, not ImageGrab dimensions (scaling mismatch)
+    win_width, win_height = get_windows_screen_size()
+    click_x = round(x * win_width)
+    click_y = round(y * win_height)
+
     user32 = ctypes.windll.user32
-    if not user32.SetCursorPos(round(x * width), round(y * height)):
+    if not user32.SetCursorPos(click_x, click_y):
         raise RuntimeError("Could not position mouse cursor")
     time.sleep(0.1)
-    user32.mouse_event(0x0002, 0, 0, 0, 0)
-    user32.mouse_event(0x0004, 0, 0, 0, 0)
+    user32.mouse_event(0x0002, 0, 0, 0, 0)  # left down
+    user32.mouse_event(0x0004, 0, 0, 0, 0)  # left up
+    return click_x, click_y
 
 
 def main() -> int:
@@ -248,6 +267,7 @@ def main() -> int:
     parser.add_argument("--target", help="Exact visible control to locate for an optional click")
     parser.add_argument("--execute", action="store_true", help="Click the named target only when confidence is at least 0.85")
     parser.add_argument("--min-confidence", type=float, default=0.85)
+    parser.add_argument("--max-steps", type=int, default=1, help="Maximum number of observe→plan→act cycles (1 = one-shot observation)")
     parser.add_argument("--watch-seconds", type=float, default=0, help="Poll the screen and record changed frames for this many seconds")
     parser.add_argument("--poll-ms", type=int, default=150, help="Fast-watch polling interval")
     parser.add_argument("--change-threshold", type=float, default=0.05, help="Mean grayscale pixel delta needed to record a change (0-1)")
@@ -261,50 +281,110 @@ def main() -> int:
         parser.error("fast watch is observation-only; use one-shot mode for an explicit target click")
     if args.target and any(word in args.target.lower() for word in BLOCKED_TARGET_WORDS):
         parser.error("This target is blocked by the local safety policy")
+    if args.max_steps < 1:
+        parser.error("--max-steps must be at least 1")
+
+    if args.execute:
+        print("WARNING: Windows may block simulated clicks (UIPI). "
+              "If clicks produce no visible change, run PowerShell as Administrator.")
 
     session = RunSession()
     status = "ok"
     result_details: dict = {}
+    history: list[dict] = []
     try:
-        session.logger.info("session_id=%s model=%s think=%s num_predict=%s goal=%s", session.session_id, MODEL, THINK_MODE, MAX_OUTPUT_TOKENS, args.goal)
+        session.logger.info("session_id=%s model=%s think=%s num_predict=%s goal=%s max_steps=%s", session.session_id, MODEL, THINK_MODE, MAX_OUTPUT_TOKENS, args.goal, args.max_steps)
         if args.watch_seconds:
             result_details = {"model": MODEL, "think": THINK_MODE, "change_threshold": args.change_threshold, **fast_watch(session, args.watch_seconds, args.poll_ms, args.change_threshold, args.model_on_change, args.goal)}
             print(json.dumps({"session_id": session.session_id, "session_path": str(session.path), "status": "ok", **result_details}, ensure_ascii=False))
             return 0
-        before_path = session.path / "screenshots" / "before.jpg"
-        capture_started = time.perf_counter()
-        screen_size, image_size, image_bytes = capture(before_path)
-        capture_seconds = time.perf_counter() - capture_started
-        session.event("observed", {"screen_size": screen_size, "image_size": image_size, "image_bytes": len(image_bytes), "capture_seconds": round(capture_seconds, 3), "screenshot": str(before_path)})
-        session.logger.info("capture_done size=%sx%s bytes=%s elapsed=%.3fs", *screen_size, len(image_bytes), capture_seconds)
-        plan, model_seconds, model_stats = ask_vision(image_bytes, args.goal, args.target, response_log=session.path / "model_responses.jsonl", phase="planning")
-        session.event("planned", {"plan": plan, "model_seconds": round(model_seconds, 3), "model_stats": model_stats})
-        session.logger.info("model_done elapsed=%.3fs tokens=%s summary=%s", model_seconds, model_stats.get("eval_count"), plan.get("screen_summary"))
-        result_details.update({"model": MODEL, "screen_size": screen_size, "capture_seconds": round(capture_seconds, 3), "model_seconds": round(model_seconds, 3), "model_stats": model_stats, "plan": plan, "screenshot_before": str(before_path)})
+        step = 0
+        while step < args.max_steps:
+            step += 1
+            step_started = time.perf_counter()
+            screenshot_path = session.path / "screenshots" / f"step_{step:02d}.jpg"
+            capture_started = time.perf_counter()
+            screen_size, image_size, image_bytes = capture(screenshot_path)
+            capture_seconds = time.perf_counter() - capture_started
+            session.event("observed", {"step": step, "screen_size": screen_size, "image_size": image_size, "image_bytes": len(image_bytes), "capture_seconds": round(capture_seconds, 3), "screenshot": str(screenshot_path)})
+            session.logger.info("step=%s capture_done size=%sx%s bytes=%s elapsed=%.3fs", step, *screen_size, len(image_bytes), capture_seconds)
+            plan, model_seconds, model_stats = ask_vision(image_bytes, args.goal, args.target if step == 1 else None, response_log=session.path / "model_responses.jsonl", phase=f"planning_step_{step}")
+            session.event("planned", {"step": step, "plan": plan, "model_seconds": round(model_seconds, 3), "model_stats": model_stats})
+            session.logger.info("step=%s model_done elapsed=%.3fs tokens=%s summary=%s", step, model_seconds, model_stats.get("eval_count"), plan.get("screen_summary"))
 
-        if args.execute:
-            x, y = plan.get("target_x"), plan.get("target_y")
-            if not valid_normalized_target(plan, args.min_confidence):
-                status = "blocked_uncertain_target"
-                session.logger.warning("click_blocked confidence=%s target_found=%s", plan.get("confidence"), plan.get("target_found"))
-            else:
+            record = {
+                "step": step,
+                "action": "observe",
+                "target": args.target,
+                "confidence": plan.get("confidence", 0.0),
+                "reason": plan.get("reason", ""),
+                "elapsed_seconds": round(time.perf_counter() - step_started, 3),
+                "screenshot": str(screenshot_path),
+                "qwen_accuracy": "pending",
+            }
+            history.append(record)
+
+            result_details.update({
+                "model": MODEL,
+                "screen_size": screen_size,
+                "capture_seconds": round(capture_seconds, 3),
+                "model_seconds": round(model_seconds, 3),
+                "model_stats": model_stats,
+                "plan": plan,
+                "screenshot_before": str(screenshot_path),
+                "qwen_accuracy": "pending",
+            })
+
+            if plan.get("target_found") is False and step == args.max_steps:
+                session.logger.info("step=%s observation_complete", step)
+                break
+
+            if args.execute and plan.get("target_found") and isinstance(plan.get("target_x"), (int, float)) and isinstance(plan.get("target_y"), (int, float)):
+                x, y = float(plan["target_x"]), float(plan["target_y"])
+                if not valid_normalized_target(plan, args.min_confidence):
+                    record["result"] = "blocked_uncertain_target"
+                    status = "blocked_uncertain_target"
+                    session.logger.warning("step=%s click_blocked confidence=%s target_found=%s", step, plan.get("confidence"), plan.get("target_found"))
+                    break
                 confidence = float(plan["confidence"])
-                x, y = float(x), float(y)
-                click_normalized(x, y, screen_size)
-                session.event("executed", {"action": "click", "target": args.target, "x": x, "y": y, "confidence": confidence})
-                session.logger.info("click_executed target=%s confidence=%.3f normalized=(%.4f,%.4f)", args.target, confidence, x, y)
+                click_x, click_y = click_normalized(x, y, screen_size)
+                session.event("executed", {"step": step, "action": "click", "target": args.target, "x": x, "y": y, "click_x": click_x, "click_y": click_y, "confidence": confidence})
+                session.logger.info("step=%s click_executed target=%s confidence=%.3f normalized=(%.4f,%.4f) pixels=(%d,%d)", step, args.target, confidence, x, y, click_x, click_y)
                 time.sleep(1.0)
-                after_path = session.path / "screenshots" / "after.jpg"
+                after_path = session.path / "screenshots" / f"after_{step:02d}.jpg"
                 after_size, _, after_bytes = capture(after_path)
-                verification, verify_seconds, verify_stats = ask_vision(after_bytes, "Check whether the expected result appeared after the click.", verify_after=args.target, response_log=session.path / "model_responses.jsonl", phase="verification")
+
+                # Pixel delta check: did the screen actually change after click?
+                before_img = Image.open(screenshot_path).convert("L").resize((96, 54))
+                after_img = Image.open(after_path).convert("L").resize((96, 54))
+                diff = ImageChops.difference(before_img, after_img)
+                pixel_delta = ImageStat.Stat(diff).mean[0] / 255.0
+                session.event("click_pixel_delta", {"step": step, "pixel_delta": round(pixel_delta, 5), "screen_changed": pixel_delta > 0.02})
+                session.logger.info("step=%s click_pixel_delta=%.5f screen_changed=%s", step, pixel_delta, pixel_delta > 0.02)
+
+                verification, verify_seconds, verify_stats = ask_vision(after_bytes, "Check whether the expected result appeared after the click.", verify_after=args.target, response_log=session.path / "model_responses.jsonl", phase=f"verification_step_{step}")
                 verified = bool(verification.get("target_found")) and float(verification.get("confidence", 0.0)) >= args.min_confidence
-                session.event("verified", {"verified": verified, "verification": verification, "model_seconds": round(verify_seconds, 3), "model_stats": verify_stats, "screenshot": str(after_path)})
-                session.logger.info("verification_done verified=%s elapsed=%.3fs reason=%s", verified, verify_seconds, verification.get("reason"))
+                session.event("verified", {"step": step, "verified": verified, "verification": verification, "model_seconds": round(verify_seconds, 3), "model_stats": verify_stats, "screenshot": str(after_path)})
+                session.logger.info("step=%s verification_done verified=%s elapsed=%.3fs reason=%s", step, verified, verify_seconds, verification.get("reason"))
+                record["result"] = "executed"
+                record["verified"] = verified
+                record["verification"] = verification
                 result_details.update({"screenshot_after": str(after_path), "verification": verification, "verification_seconds": round(verify_seconds, 3), "verified": verified})
-                if not verified:
+                if verified:
+                    session.logger.info("step=%s goal_verified", step)
+                    status = "goal_verified"
+                    break
+                else:
                     status = "verification_uncertain"
-        print(json.dumps({"session_id": session.session_id, "session_path": str(session.path), "status": status, **result_details}, ensure_ascii=False))
-        return 0 if status == "ok" else 2
+                    session.logger.warning("step=%s verification_uncertain", step)
+            elif args.execute:
+                record["result"] = "no_target_to_click"
+                session.logger.info("step=%s no_target_to_click", step)
+            if step < args.max_steps:
+                time.sleep(1.0)
+
+        print(json.dumps({"session_id": session.session_id, "session_path": str(session.path), "status": status, "steps": history, **result_details}, ensure_ascii=False))
+        return 0 if status in ("ok", "goal_verified") else 2
     except Exception as exc:
         status = "error"
         session.logger.exception("run_failed error=%s", exc)

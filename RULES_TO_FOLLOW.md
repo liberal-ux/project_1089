@@ -77,19 +77,27 @@ Step 2: If --watch-seconds > 0:
         - Save a screenshot only when the mean pixel delta reaches the threshold.
         - Optionally ask Qwen about changed frames in the background.
         - Never click in watch mode.
-Step 3: Otherwise, capture the screen and ask local Qwen for a strict JSON response.
-Step 4: If --execute is set, allow a click only when:
-        - target_found is true.
-        - confidence is at least --min-confidence (default 0.85).
-        - x and y are numeric normalized coordinates in [0, 1].
-        - The target does not match the blocked-word list.
-Step 5: Click, capture after.jpg, ask Qwen to verify the expected screen state.
-Step 6: Save summary.json, events.jsonl, model_responses.jsonl, screenshots, and session.log.
+Step 3: Otherwise, loop up to --max-steps times:
+        - Capture the screen (step_NN.jpg).
+        - Ask local Qwen for a strict JSON response (plan).
+        - Record qwen_accuracy = "pending" for you to verify.
+        - If --execute and target found and coordinates valid (0-1):
+            * Click via ctypes (Windows only).
+            * Capture after_NN.jpg.
+            * Ask Qwen to verify the click worked.
+            * If verified -> status = "goal_verified", stop.
+        - Sleep 1 second, then next step.
+Step 4: Save summary.json, events.jsonl, model_responses.jsonl, screenshots, session.log.
+        Output includes "steps" array with all step records and qwen_accuracy per step.
 ```
 
 ### Coordinate rule
 
 The model schema requests normalized coordinates. The click validator at `desktop_probe.py` line 220 accepts only values from 0 through 1; pixel coordinates are rejected and never converted.
+
+### Accuracy check
+
+Every step records `"qwen_accuracy": "pending"` in the output JSON. After each run, open `runs/<session_id>/screenshots/step_NN.jpg` and compare with the model's `screen_summary` and `visible_elements`. Mark `"qwen_accuracy"` as `"correct"` or `"incorrect"` in your records. This feedback loop tells you how to improve the prompt or confidence floor.
 
 ## 4. Code Change Rules for Any Agent
 
@@ -100,6 +108,7 @@ The model schema requests normalized coordinates. The click validator at `deskto
 | **Screenshots are evidence** | Every run saves screenshots under `runs/<session_id>/screenshots/` or `evidence/`. |
 | **Env vars override defaults** | `LOCALQA_MODEL` and `LOCALQA_OLLAMA_URL` in `desktop_probe.py`. Hardcode only in `agent.py`/`benchmark.py` for now — consider unifying. |
 | **Windows-only click** | `click_normalized()` raises error if `os.name != "nt"`. Do not add Linux/Mac click without testing. |
+| **Click may be blocked** | Windows UIPI can block simulated mouse input. If clicks produce no visible change, run PowerShell as Administrator. Warning is printed when `--execute` is used. Use `run_as_admin.ps1` wrapper for auto-elevation. |
 | **Blocked words are shared logic** | Same list in `agent.py` and `desktop_probe.py`. If you add a word, add it to both. |
 
 ---
@@ -116,13 +125,15 @@ The model schema requests normalized coordinates. The click validator at `deskto
 | Execute | `if not args.execute: continue` then `device.tap_text(target)` | Same |
 | `long_press` | Not in allowed actions; Pydantic validator rejects it | Not in allowed actions; Pydantic validator rejects it |
 
-### Example B -- Desktop click verification
+### Example B — Desktop click verification
 
 | Check | Current behavior |
 |---|---|
 | Click condition | Block unless target is found and confidence meets the configured floor. |
 | Coordinate check | Accept only numeric normalized coordinates from 0 through 1; reject pixel coordinates. |
-| After click | Capture `after.jpg`, then ask the model to verify the expected screen state. |
+| Continuous loop | `--max-steps N` runs observe→plan→act up to N times, stops on `goal_verified`. |
+| After click | Capture `after_NN.jpg`, then ask the model to verify the expected screen state. |
+| Accuracy tracking | Every step records `qwen_accuracy = "pending"`; mark correct/incorrect after reviewing screenshot. |
 | Verification result | `verified = bool(target_found) and confidence >= min_confidence`. |
 
 ---
@@ -176,6 +187,51 @@ evidence/                        # Android agent + benchmark artifacts
 - [ ] Evidence: Does the run still save screenshots + JSON trace?
 - [ ] Docs: Did I update `RULES_TO_FOLLOW.md` if flow changed?
 - [ ] Docs: Did I add a revision entry in `PROJECT_PLAN_AND_REVISIONS.md`?
+- [ ] **Rules followed 100%**: Did I check and follow every rule in this document without exception?
+- [ ] **Git push**: Did the user explicitly ask me to push to GitHub? If no, do NOT push.
+
+---
+
+## 10. Git Rules (Strict)
+
+| Rule | Requirement |
+|------|-------------|
+| **Never push unless asked** | Do not run `git push`, `git push origin`, or any push command unless the user explicitly says "push to GitHub" or "publish". |
+| **Follow rules 100%** | Every rule in this document applies to every change, every time. No exceptions, no shortcuts, no "just this once". |
+| **Check before acting** | Before making any code change, read `RULES_TO_FOLLOW.md` and confirm compliance with all safety, documentation, and evidence rules. |
+
+---
+
+## 11. Running as Administrator (Required for Clicks)
+
+Windows blocks simulated mouse input from non-elevated processes (UIPI security). To make clicks actually work:
+
+### Method 1: Auto-elevating wrapper (recommended)
+```powershell
+.\run_as_admin.ps1 --goal "start play" --target "Play" --execute --max-steps 5
+```
+The wrapper checks for admin rights and re-launches elevated automatically if needed.
+
+### Method 2: Manual PowerShell as Admin
+1. Press `Win + S`, type **PowerShell**
+2. Right-click → **Run as Administrator**
+3. Navigate to project and run normally
+
+### How to verify admin status
+In PowerShell:
+```powershell
+([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+```
+Returns `True` if elevated, `False` if not.
+
+## 12. Multi-Provider Vision Benchmark
+
+- Run `benchmark_compare.py` against the same generated screenshot and exact prompt for every selected provider.
+- The benchmark is an offline synthetic screen test; it does not capture or interact with the user's desktop or phone.
+- Cloud providers run only when their API key environment variable is set. Missing keys are recorded as `skipped`.
+- Save the screenshot and reports under `evidence/benchmark_compare/` (or the explicitly selected output directory).
+- Compare latency, JSON validity, required fields, normalized coordinate accuracy, token usage, and estimated cost. Treat missing usage as unknown, not zero.
+- Run with `--providers all` for the full comparison, or a comma-separated provider list for a subset.
 
 ---
 
