@@ -27,7 +27,7 @@ class Plan(BaseModel):
     def validate_action(cls, value: str) -> str:
         aliases = {"click": "tap"}
         value = aliases.get(value, value)
-        allowed = {"tap", "long_press", "scroll", "press_back", "press_home", "wait", "complete", "ask_user", "stop"}
+        allowed = {"tap", "scroll", "press_back", "press_home", "wait", "complete", "ask_user", "stop"}
         if value not in allowed:
             raise ValueError(f"Unsupported action: {value}")
         return value
@@ -126,7 +126,7 @@ def ask_model(goal: str, screen: dict, image_path: Path, history: list[dict]) ->
         "Goal: " + goal + "\n"
         "Visible clickable elements: " + json.dumps(elements, ensure_ascii=False)[:9000] + "\n"
         "Recent actions: " + json.dumps(history[-5:], ensure_ascii=False) + "\n"
-        "Choose exactly one action. Allowed actions: tap, long_press, scroll, press_back, press_home, wait, complete, ask_user, stop. "
+        "Choose exactly one action. Allowed actions: tap, scroll, press_back, press_home, wait, complete, ask_user, stop. "
         "Never type text, enter passwords, approve purchases, or make calls. "
         "Only tap text or description that is present in the visible elements. "
         "Return only valid JSON with keys action, target, confidence, reason, success_condition."
@@ -205,8 +205,6 @@ def main() -> None:
                 record["result"] = "target_not_found"
             else:
                 record["result"] = "executed"
-        elif plan.action == "long_press":
-            record["result"] = "blocked_unsupported"
         elif plan.action == "scroll":
             device.scroll()
             record["result"] = "executed"

@@ -56,13 +56,12 @@ Step 9: If --execute IS set:
         - press_back -> device.press_back()
         - press_home -> device.press_home()
         - wait -> time.sleep(2)
-        - long_press -> NOT SUPPORTED, record "blocked_unsupported"
         - complete/ask_user/stop -> break loop
 Step 10: Write evidence/agent_trace.json
 ```
 
 **How it fixes the issue:**  
-Makes the supported/unsupported actions explicit. No hidden dead code. Any agent reading the flow knows exactly what `long_press` does (nothing).
+Removed `long_press` from the allowed actions set and the model prompt. The Pydantic validator now rejects it, so the model can never plan it. No dead code remains in the execution path.
 
 ---
 
@@ -115,7 +114,7 @@ The model schema requests normalized coordinates. The click validator at `deskto
 | Confidence check | `if plan.confidence < 0.72: break` | Same |
 | Risk check | `if is_high_risk(plan) and not args.allow_risky: break` | Same |
 | Execute | `if not args.execute: continue` then `device.tap_text(target)` | Same |
-| `long_press` | Records `"blocked_unsupported"`, silent dead path | Explicitly documented as unsupported |
+| `long_press` | Not in allowed actions; Pydantic validator rejects it | Not in allowed actions; Pydantic validator rejects it |
 
 ### Example B -- Desktop click verification
 
