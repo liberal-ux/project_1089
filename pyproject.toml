@@ -1,0 +1,16 @@
+﻿[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "localqa-agent"
+version = "0.1.0"
+description = "Local first mobile and desktop UI testing prototype"
+requires-python = ">=3.10"
+dependencies = ["requests>=2.32", "pillow>=11.0", "pydantic>=2.10"]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

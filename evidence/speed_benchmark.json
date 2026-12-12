@@ -1,0 +1,47 @@
+[
+  {
+    "elapsed_seconds": 6.055,
+    "response": "{\n  \"action\": \"click\",\n  \"target\": \"START\",\n  \"confidence\": 0.9,\n  \"reason\": \"The user goal is to open START, and the START button is clearly visible and accessible.\"\n}",
+    "prompt_eval_count": 1102,
+    "eval_count": 49,
+    "eval_duration_ns": null,
+    "mode": "no_thinking",
+    "run": 1
+  },
+  {
+    "elapsed_seconds": 6.445,
+    "response": "{\n  \"action\": \"click\",\n  \"target\": \"START\",\n  \"confidence\": 0.9,\n  \"reason\": \"The user goal is to open START, and the START button is clearly visible and accessible.\"\n}",
+    "prompt_eval_count": 1102,
+    "eval_count": 49,
+    "eval_duration_ns": null,
+    "mode": "no_thinking",
+    "run": 2
+  },
+  {
+    "elapsed_seconds": 5.886,
+    "response": "{\n  \"action\": \"click\",\n  \"target\": \"START\",\n  \"confidence\": 0.9,\n  \"reason\": \"The user goal is to open START, and the START button is clearly visible and accessible.\"\n}",
+    "prompt_eval_count": 1102,
+    "eval_count": 49,
+    "eval_duration_ns": null,
+    "mode": "no_thinking",
+    "run": 3
+  },
+  {
+    "elapsed_seconds": 5.688,
+    "response": "{\n  \"action\": \"click\",\n  \"target\": \"START\",\n  \"confidence\": 0.9,\n  \"reason\": \"The user goal is to open START, and the START button is clearly visible and accessible.\"\n}",
+    "prompt_eval_count": 1102,
+    "eval_count": 49,
+    "eval_duration_ns": null,
+    "mode": "no_thinking",
+    "run": 4
+  },
+  {
+    "elapsed_seconds": 5.715,
+    "response": "{\n  \"action\": \"click\",\n  \"target\": \"START\",\n  \"confidence\": 0.9,\n  \"reason\": \"The user goal is to open START, and the START button is clearly visible and accessible.\"\n}",
+    "prompt_eval_count": 1102,
+    "eval_count": 49,
+    "eval_duration_ns": null,
+    "mode": "no_thinking",
+    "run": 5
+  }
+]

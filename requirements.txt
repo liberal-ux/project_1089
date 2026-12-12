@@ -1,0 +1,6 @@
+requests>=2.32
+pillow>=11.0
+pydantic>=2.10
+rich>=13.9
+uiautomator2>=3.2
+appium-python-client>=5.0
